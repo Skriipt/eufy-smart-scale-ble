@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from .base import MeasurementEvent, MeasurementPhase, valid_impedance, valid_weight
+from .base import (
+    MeasurementEvent,
+    MeasurementPhase,
+    unambiguous_event,
+    valid_impedance,
+    valid_weight,
+)
 
 
 def xor_checksum(data: bytes) -> int:
@@ -42,15 +48,14 @@ class OnebyoneAdvertisementParser:
     def parse(
         self, manufacturer_data: Mapping[int, object]
     ) -> tuple[MeasurementEvent, ...]:
+        events = []
         for raw in manufacturer_data.values():
             if not isinstance(raw, (bytes, bytearray, memoryview)):
                 continue
             data = bytes(raw)
             if len(data) == 18 and data[4] == 0xCF:
-                event = parse_cf_frame(data[4:15], include_impedance=False)
-                if event is not None:
-                    return (event,)
-        return ()
+                events.append(parse_cf_frame(data[4:15], include_impedance=False))
+        return unambiguous_event(events)
 
 
 def parse_onebyone_gatt(data: bytes) -> MeasurementEvent | None:

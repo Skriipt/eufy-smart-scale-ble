@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eufy-smart-scale-ble"
-version = "0.3.5"
+version = "0.4.0"
 description = "Home Assistant custom integration for Eufy Smart Scales over local BLE"
 readme = "README.md"
 requires-python = ">=3.14.2"
@@ -15,6 +15,13 @@ dependencies = []
 [project.optional-dependencies]
 test = [
   "aiousbwatcher==1.1.2",
+  "bleak==3.0.2",
+  "bleak-retry-connector==4.6.3",
+  "bluetooth-adapters==2.4.0",
+  "bluetooth-auto-recovery==1.6.4",
+  "bluetooth-data-tools==1.29.18",
+  "dbus-fast==5.0.22",
+  "habluetooth==6.26.5",
   "mypy>=1.17,<2",
   "pytest-cov>=7,<8",
   "pytest-homeassistant-custom-component==0.13.357",
@@ -24,6 +31,9 @@ test = [
 
 [tool.setuptools.packages.find]
 include = ["custom_components*"]
+
+[tool.setuptools.package-data]
+"custom_components.eufy_smart_scale_ble" = ["*.json", "translations/*.json", "brand/*.png"]
 
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers"
@@ -55,19 +65,4 @@ python_version = "3.14"
 strict = true
 warn_unreachable = true
 show_error_codes = true
-files = [
-  "custom_components/eufy_smart_scale_ble/body_composition.py",
-  "custom_components/eufy_smart_scale_ble/composition_manager.py",
-  "custom_components/eufy_smart_scale_ble/model_registry.py",
-  "custom_components/eufy_smart_scale_ble/models.py",
-  "custom_components/eufy_smart_scale_ble/bluetooth.py",
-  "custom_components/eufy_smart_scale_ble/device.py",
-  "custom_components/eufy_smart_scale_ble/storage.py",
-  "custom_components/eufy_smart_scale_ble/protocol_capture.py",
-  "custom_components/eufy_smart_scale_ble/protocols/base.py",
-  "custom_components/eufy_smart_scale_ble/protocols/p3.py",
-  "custom_components/eufy_smart_scale_ble/protocols/c20.py",
-  "custom_components/eufy_smart_scale_ble/protocols/onebyone.py",
-  "custom_components/eufy_smart_scale_ble/protocols/legacy_t9140.py",
-  "custom_components/eufy_smart_scale_ble/protocols/p2.py",
-]
+files = ["custom_components/eufy_smart_scale_ble"]

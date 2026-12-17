@@ -7,7 +7,7 @@ This project implements Eufy BLE protocol behavior from public protocol facts an
 | Source | License / role | Used for |
 |---|---|---|
 | Home Assistant Core `eufylife_ble` | Apache-2.0 upstream integration | Supported model IDs, Home Assistant behavior, integration baseline |
-| `bdr99/eufylife-ble-client` | MIT | Primary compatible implementation reference for discovery, advertisements, GATT profiles, weight/final state, P2 authentication behavior |
+| `bdr99/eufylife-ble-client` | MIT | Primary compatible implementation reference for discovery, advertisements, GATT profiles and weight/final state |
 | `cbondurant/eufy-protocol-reversal` | MIT | T9140 state/impedance protocol evidence |
 
 ## Behavioral cross-checks only
@@ -37,7 +37,11 @@ The upstream client documents multiple compatible notify/write characteristic fa
 
 ### T9148 / T9149 — P2 / P2 Pro
 
-The upstream client documents passive advertisement weight, P2 Pro heart rate, and the authenticated `FFF1`/`FFF2`/`FFF4` GATT flow. A separate real-hardware report demonstrates that the commonly guessed 24-bit composition field must not be treated as a resistance value, so this project keeps it opaque.
+The integration uses passive advertisement weight and P2 Pro heart rate. A separate real-hardware report demonstrates that the commonly guessed 24-bit composition field must not be treated as a resistance value, so this project keeps it opaque.
+
+## Repeated GATT weigh-ins
+
+A [community report and implementation](https://github.com/organisciak/eufy-smart-scale-ble/commit/cbdae9173102b5e1251af51991e2abad05845757) identified missed wake-ups when the advertisement payload stays unchanged, and early disconnects triggered by stored results. Home Assistant can refresh the last-seen time without invoking the normal change callback. This integration checks the connectable history for fresh sightings and tracks the live measurement phase per connection.
 
 ## Fixture policy
 

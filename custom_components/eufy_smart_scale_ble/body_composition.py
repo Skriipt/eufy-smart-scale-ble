@@ -14,7 +14,7 @@ from enum import StrEnum
 from math import trunc
 from typing import Final
 
-ALGORITHM_ID: Final = "eufy_p3_compatible_v3"
+ALGORITHM_ID: Final = "eufy_p3_compatible_v4"
 ALGORITHM_STATUS: Final = "experimental"
 
 MIN_HEIGHT_CM: Final = 90
@@ -178,12 +178,6 @@ def _rate_to_deci_kg(weight_deci_kg: int, rate_permille: int) -> int:
     return _trunc(weight_deci_kg * rate_permille / 1000)
 
 
-def _deci_kg_to_rate(mass_deci_kg: int, weight_deci_kg: int) -> int:
-    if weight_deci_kg == 0:
-        return 0
-    return _trunc(mass_deci_kg * 1000 / weight_deci_kg)
-
-
 def _validate(profile: BodyCompositionProfile, measurement: BodyMeasurement) -> None:
     errors: list[str] = []
     if not MIN_HEIGHT_CM <= profile.height_cm <= MAX_HEIGHT_CM:
@@ -270,7 +264,9 @@ def calculate_body_composition(
     impedance_ohm = measurement.impedance_ohm
     height_m_squared = (height_cm / 100) ** 2
 
-    bmi_tenths = _trunc(weight_deci_kg / height_m_squared)
+    # Keep exact tenths at boundaries where a binary float falls just below them.
+    height_squared = height_cm * height_cm
+    bmi_tenths = weight_deci_kg * 10000 // height_squared
 
     raw_fat_free_mass = (
         height_m_squared * 9.058
@@ -349,7 +345,6 @@ def calculate_body_composition(
         bmr_raw = bmr_raw * 1.16 - 149
     bmr = max(500, _trunc(bmr_raw))
 
-    height_squared = height_cm * height_cm
     if is_male:
         if height_cm < weight_deci_kg * 0.16 + 63:
             visceral_fat = (

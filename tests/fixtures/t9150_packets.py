@@ -28,13 +28,3 @@ def make_packet(
 
 LIVE_SAMPLE = make_packet(sequence=0x57, status=0x01, weight_kg=72.31)
 FINAL_SAMPLE = make_packet(sequence=0x58, status=0x05, weight_kg=72.35)
-IMPEDANCE_SAMPLE = make_packet(
-    sequence=0x5C, status=0x25, weight_kg=72.35, impedance_ohm=510.0
-)
-HEART_RATE_SAMPLE = make_packet(
-    sequence=0x61,
-    status=0xE5,
-    weight_kg=72.35,
-    heart_rate=72,
-    impedance_ohm=510.0,
-)

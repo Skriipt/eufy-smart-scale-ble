@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import suppress
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .model_registry import ScaleModelDefinition
 from .protocol_capture import ProtocolCapture
@@ -18,10 +18,14 @@ from .protocols.legacy_t9140 import (
 )
 from .protocols.onebyone import parse_onebyone_gatt
 
+if TYPE_CHECKING:
+    from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
+
 _LOGGER = logging.getLogger(__name__)
 _BATTERY_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
 _ONEBYONE_NOTIFY = "0000fff4-0000-1000-8000-00805f9b34fb"
 _CONNECT_DEBOUNCE_SECONDS = 5
+_ADVERT_MAX_AGE_SECONDS = 10
 _CONNECT_TIMEOUT_SECONDS = 30
 _DISCONNECT_TIMEOUT_SECONDS = 5
 _MAX_CONNECTION_SECONDS = 30
@@ -59,6 +63,31 @@ class EufyGattSession:
         self._connect_task: asyncio.Task[None] | None = None
         self._stopped = False
         self._disconnecting = False
+        self._last_seen = float("-inf")
+        self._connection_deadline = 0.0
+        self._live_seen = False
+        self._locked = False
+        self._last_final: tuple[float, float | None] | None = None
+
+    def observe_advertisement(
+        self, info: BluetoothServiceInfoBleak, now: float
+    ) -> None:
+        """Consume a fresh connectable sighting only once, including identical adverts."""
+        if (
+            self._stopped
+            or not info.connectable
+            or info.address != self._address
+            or not self._matches_model_identity(info)
+            or info.time <= self._last_seen
+            or not -1 <= now - info.time <= _ADVERT_MAX_AGE_SECONDS
+        ):
+            return
+        # A sighting during the cooldown can be the only sign of a second
+        # weigh-in. Leave it pending until the next check or until it expires.
+        if (
+            self._client is not None and self._client.is_connected
+        ) or self.request_connection():
+            self._last_seen = info.time
 
     def request_connection(self) -> bool:
         """Schedule one rate-limited connection attempt."""
@@ -121,6 +150,8 @@ class EufyGattSession:
             self._hass, self._address, connectable=True
         )
         if ble_device is None or not self._matches_model_identity(ble_device):
+            # A passive-only route did not make an actual connection attempt.
+            self._connect_not_before = 0.0
             return
         client = await establish_connection(
             BleakClientWithServiceCache,
@@ -140,17 +171,26 @@ class EufyGattSession:
             notify = self._resolve_notify(client.services)
             if notify is None:
                 raise RuntimeError("required notify characteristic not found")
-            self._schedule_disconnect(_MAX_CONNECTION_SECONDS)
+            self._live_seen = self._locked = False
+            self._connection_deadline = (
+                asyncio.get_running_loop().time() + _MAX_CONNECTION_SECONDS
+            )
+            # A late disconnect callback from an old client may still be pending.
+            self._schedule_disconnect(resume=True)
 
             def notification(sender: Any, data: bytearray) -> None:
                 if self._client is client and not self._stopped:
                     self._notification(sender, data)
 
             await client.start_notify(notify, notification)
+            if self._client is not client or self._stopped:
+                return
             battery = client.services.get_characteristic(_BATTERY_UUID)
             if battery is not None:
                 try:
                     value = await client.read_gatt_char(battery)
+                    if self._client is not client or self._stopped:
+                        return
                     if len(value) == 1 and 0 <= value[0] <= 100:
                         self._on_event(
                             MeasurementEvent(
@@ -161,7 +201,11 @@ class EufyGattSession:
                         )
                 except Exception:
                     pass
-            if self._on_connect is not None:
+            if (
+                self._client is client
+                and not self._stopped
+                and self._on_connect is not None
+            ):
                 self._on_connect()
         except BaseException:
             # Cancellation (including unload/timeout) also owns client cleanup.
@@ -196,15 +240,53 @@ class EufyGattSession:
                 ):
                     events.append(event)
         for event in events:
-            self._on_event(event)
-            if event.phase.value in {"locked", "complete"}:
-                self._schedule_disconnect(_FINAL_DISCONNECT_SECONDS)
+            self._handle_measurement(event)
 
-    def _schedule_disconnect(self, delay: int = _MAX_CONNECTION_SECONDS) -> None:
+    def _handle_measurement(self, event: MeasurementEvent) -> None:
+        """Distinguish a live weigh-in from an opening stored result."""
+        finished = False
+        if event.phase is MeasurementPhase.LIVE and event.weight_kg is not None:
+            self._live_seen = True
+            if self._locked:
+                # Another weigh-in started during the short disconnect delay.
+                self._locked = False
+                self._schedule_disconnect(resume=True)
+        elif event.phase in {MeasurementPhase.LOCKED, MeasurementPhase.COMPLETE}:
+            if event.weight_kg is None:
+                return
+            identity = (event.weight_kg, event.impedance_ohm)
+            if (
+                not self._live_seen
+                and not self._locked
+                and identity == self._last_final
+            ):
+                return
+            self._last_final = identity
+            self._locked = True
+            # The T9140 sends its optional impedance separately after weight lock.
+            finished = not (
+                self._model.protocol_family == "legacy_t9140"
+                and self._allow_experimental_impedance
+                and event.impedance_ohm is None
+            )
+        elif event.phase is MeasurementPhase.IMPEDANCE:
+            if not self._locked:
+                return
+            finished = True
+        self._on_event(event)
+        if self._live_seen and finished:
+            self._schedule_disconnect(_FINAL_DISCONNECT_SECONDS)
+
+    def _schedule_disconnect(
+        self, delay: int = _MAX_CONNECTION_SECONDS, *, resume: bool = False
+    ) -> None:
         loop = asyncio.get_running_loop()
         deadline = loop.time() + min(delay, _MAX_CONNECTION_SECONDS)
+        if self._connection_deadline:
+            deadline = min(deadline, self._connection_deadline)
         if (
-            self._disconnect_timer is not None
+            not resume
+            and self._disconnect_timer is not None
             and not self._disconnect_timer.cancelled()
             and self._disconnect_timer.when() <= deadline
         ):

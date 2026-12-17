@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Final, override
 
 from homeassistant.components.bluetooth import (
+    BluetoothCallbackReplay,
     BluetoothScanningMode,
     async_address_present,
     async_register_callback,
@@ -263,7 +264,7 @@ def _device_info(data: EufyScaleRuntimeData) -> DeviceInfo:
     )
 
 
-class _EufyScaleEntityMixin:
+class _EufyScaleRawSensor(SensorEntity):
     """Shared callback and device metadata for raw scale entities."""
 
     _attr_has_entity_name = True
@@ -280,19 +281,37 @@ class _EufyScaleEntityMixin:
         self._attr_unique_id = f"{_normalized_address(data.address)}_{description.key}"
         self._attr_device_info = _device_info(data)
         self._connectable = data.model.transport is TransportMode.GATT
+        self._published: tuple[object, ...] | None = None
+
+    @property
+    @override
+    def available(self) -> bool:
+        return not self._track_bluetooth_presence or async_address_present(
+            self.hass, self._data.address, self._connectable
+        )
+
+    def _snapshot(self) -> tuple[object, ...]:
+        return self.available, self.native_value, self.extra_state_attributes
+
+    @callback
+    def _publish_if_changed(self) -> None:
+        snapshot = self._snapshot()
+        if snapshot != self._published:
+            self._published = snapshot
+            self.async_write_ha_state()
 
     @callback
     def _handle_device_update(self, state: ScaleState) -> None:
         self._apply_state(state)
-        self.async_write_ha_state()
+        self._publish_if_changed()
 
     def _apply_state(self, state: ScaleState) -> None:
-        """Apply a state update in subclasses."""
-        raise NotImplementedError
+        """Restorable sensors retain values. Live sensors read directly from the device."""
 
     @override
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        self._published = self._snapshot()
         self.async_on_remove(
             self._data.device.register_callback(self._handle_device_update)
         )
@@ -301,7 +320,7 @@ class _EufyScaleEntityMixin:
             self.async_on_remove(
                 async_track_unavailable(
                     self.hass,
-                    lambda _info: self.async_write_ha_state(),
+                    lambda _info: self._publish_if_changed(),
                     self._data.address,
                     connectable=self._connectable,
                 )
@@ -309,14 +328,15 @@ class _EufyScaleEntityMixin:
             self.async_on_remove(
                 async_register_callback(
                     self.hass,
-                    lambda _info, _change: self.async_write_ha_state(),
+                    lambda _info, _change: self._publish_if_changed(),
                     {"address": self._data.address, "connectable": self._connectable},
                     BluetoothScanningMode.PASSIVE,
+                    replay=BluetoothCallbackReplay.DISABLED,
                 )
             )
 
 
-class EufyScaleRestoredSensor(_EufyScaleEntityMixin, RestoreSensor):
+class EufyScaleRestoredSensor(_EufyScaleRawSensor, RestoreSensor):
     """A completed raw measurement that survives Home Assistant restarts."""
 
     def __init__(
@@ -327,17 +347,7 @@ class EufyScaleRestoredSensor(_EufyScaleEntityMixin, RestoreSensor):
     ) -> None:
         super().__init__(data, description)
         self._value_getter = value_getter
-        self._attr_native_value: ValueType = None
-
-    @property
-    @override
-    def available(self) -> bool:
-        return True
-
-    @property
-    @override
-    def native_value(self) -> ValueType:
-        return self._attr_native_value
+        self._attr_native_value = None
 
     @override
     def _apply_state(self, state: ScaleState) -> None:
@@ -351,9 +361,10 @@ class EufyScaleRestoredSensor(_EufyScaleEntityMixin, RestoreSensor):
         if last_sensor_data := await self.async_get_last_sensor_data():
             self._attr_native_value = last_sensor_data.native_value
         self._apply_state(self._data.device.state)
+        self._published = self._snapshot()
 
 
-class EufyScaleRealTimeWeightSensor(_EufyScaleEntityMixin, SensorEntity):
+class EufyScaleRealTimeWeightSensor(_EufyScaleRawSensor):
     """Live weight while the user is standing on the scale."""
 
     _track_bluetooth_presence = True
@@ -363,20 +374,11 @@ class EufyScaleRealTimeWeightSensor(_EufyScaleEntityMixin, SensorEntity):
 
     @property
     @override
-    def available(self) -> bool:
-        return async_address_present(self.hass, self._data.address, self._connectable)
-
-    @property
-    @override
     def native_value(self) -> float | None:
         return self._data.device.state.real_time_weight_kg
 
-    @override
-    def _apply_state(self, state: ScaleState) -> None:
-        return None
 
-
-class EufyScaleBatterySensor(_EufyScaleEntityMixin, SensorEntity):
+class EufyScaleBatterySensor(_EufyScaleRawSensor):
     """Battery percentage reported over GATT."""
 
     def __init__(self, data: EufyScaleRuntimeData) -> None:
@@ -387,12 +389,8 @@ class EufyScaleBatterySensor(_EufyScaleEntityMixin, SensorEntity):
     def native_value(self) -> int | None:
         return self._data.device.state.battery_percent
 
-    @override
-    def _apply_state(self, state: ScaleState) -> None:
-        return None
 
-
-class EufyScalePacketStatusSensor(_EufyScaleEntityMixin, SensorEntity):
+class EufyScalePacketStatusSensor(_EufyScaleRawSensor):
     """Diagnostic view of the last accepted protocol/session state."""
 
     _track_bluetooth_presence = True
@@ -402,24 +400,14 @@ class EufyScalePacketStatusSensor(_EufyScaleEntityMixin, SensorEntity):
 
     @property
     @override
-    def available(self) -> bool:
-        return async_address_present(self.hass, self._data.address, self._connectable)
-
-    @property
-    @override
     def native_value(self) -> str | None:
-        status = self._data.device.state.packet_status
-        return status
+        return self._data.device.state.packet_status
 
     @property
     @override
     def extra_state_attributes(self) -> dict[str, Any]:
         state = self._data.device.state
         return {"sequence": state.sequence}
-
-    @override
-    def _apply_state(self, state: ScaleState) -> None:
-        return None
 
 
 class EufyScaleCalculatedSensor(SensorEntity):

@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from .base import (
     MeasurementEvent,
     MeasurementPhase,
+    unambiguous_event,
     valid_heart_rate,
     valid_impedance,
     valid_weight,
@@ -30,7 +31,8 @@ class C20AdvertisementParser:
             has_heart_rate = bool(flags & 0x80)
             weight = int.from_bytes(data[12:14], "little") / 100 if has_weight else None
             if weight is not None and not valid_weight(weight):
-                weight = None
+                # A corrupt combined frame is not an impedance-only update.
+                continue
             impedance = (
                 int.from_bytes(data[17:19], "little") / 10
                 if has_impedance and len(data) >= 19
@@ -56,4 +58,4 @@ class C20AdvertisementParser:
                     status=f"0x{flags:02x}",
                 )
             )
-        return tuple(events)
+        return unambiguous_event(events)

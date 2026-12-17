@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from .model_registry import Capability
+from .model_registry import Capability, get_model
 from .protocols.base import MeasurementEvent
 
 
@@ -32,7 +32,16 @@ class RuntimeDiagnostics:
 
 
 async def async_get_config_entry_diagnostics(_hass: Any, entry: Any) -> dict[str, Any]:
-    data = entry.runtime_data
+    data = getattr(entry, "runtime_data", None)
+    if data is None:
+        # HA drops runtime_data when an entry unloads. Only report known models.
+        model_id = entry.data.get("model")
+        known = get_model(model_id) if isinstance(model_id, str) else None
+        return {
+            "model": known.model_name if known else None,
+            "state": entry.state.value,
+            "runtime": None,
+        }
     model = data.model
     stats = data.diagnostics
     return {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -22,6 +23,20 @@ class MeasurementEvent:
     battery_percent: int | None = None
     sequence: int | None = None
     status: str | None = None
+
+
+def unambiguous_event(
+    candidates: Iterable[MeasurementEvent | None],
+) -> tuple[MeasurementEvent, ...]:
+    """Deduplicate unsequenced frames without guessing which value is newer."""
+    selected = None
+    for event in candidates:
+        if event is None:
+            continue
+        if selected is not None and selected != event:
+            return ()
+        selected = event
+    return (selected,) if selected is not None else ()
 
 
 MIN_WEIGHT_KG = 0.0
