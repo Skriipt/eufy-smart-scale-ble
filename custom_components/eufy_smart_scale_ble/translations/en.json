@@ -4,7 +4,8 @@
       "already_configured": "This scale is already configured.",
       "already_in_progress": "Configuration for this scale is already in progress.",
       "no_devices_found": "No supported Eufy Smart Scale was found. Wake the scale and try again.",
-      "not_supported": "This Bluetooth device is not a supported Eufy Smart Scale."
+      "not_supported": "This Bluetooth device is not a supported Eufy Smart Scale.",
+      "no_connectable_adapter": "This scale needs an active Bluetooth connection. Use a connectable adapter or proxy and wake the scale again."
     },
     "step": {
       "bluetooth_confirm": {
@@ -26,26 +27,39 @@
         "title": "Scale options",
         "description": "Enable only the optional or experimental features you need. Body-composition estimates require a compatible same-session impedance reading and are not medical measurements.",
         "data": {
-          "sex": "Sex used for calculation",
-          "height_cm": "Height (cm)",
-          "age": "Age",
-          "profile_mode": "Profile mode",
           "extended_metrics": "Extended metrics over GATT",
           "experimental_cross_model_composition": "Experimental cross-model body composition",
           "experimental_impedance": "Experimental impedance decoding",
-          "protocol_capture": "Advanced in-memory protocol capture"
+          "protocol_capture": "Advanced in-memory protocol capture",
+          "profile_action": "Calculation profile"
+        },
+        "data_description": {
+          "extended_metrics": "Opens short-lived GATT connections on supported models to retrieve impedance and battery data.",
+          "experimental_cross_model_composition": "Estimate body composition using the P3 algorithm. Requires a profile and impedance from this scale.",
+          "experimental_impedance": "Exposes the T9140 impedance field for testing. Hardware variants are not yet verified by this project.",
+          "protocol_capture": "Stores a bounded raw BLE capture in memory until reload/restart. Raw BLE can contain personal measurement data; never attach it to public issues without manual sanitization.",
+          "profile_action": "Only body composition needs a profile. Removing it clears the profile fields and retains your measurements."
+        }
+      },
+      "profile": {
+        "title": "Calculation profile",
+        "description": "This profile applies to every weigh-in on this scale. Estimates are experimental and are not medical measurements.",
+        "data": {
+          "sex": "Sex used for calculation",
+          "height_cm": "Height (cm)",
+          "age": "Age",
+          "profile_mode": "Profile mode"
         },
         "data_description": {
           "sex": "Select the calculation branch matching the profile configured in EufyLife.",
           "height_cm": "Height from 90 to 220 centimetres.",
           "age": "Age from 6 to 99 years.",
-          "profile_mode": "Use Athlete only when the EufyLife profile also uses Athlete Mode.",
-          "extended_metrics": "Opens short-lived GATT connections on supported models to retrieve impedance and battery data.",
-          "experimental_cross_model_composition": "Uses the P3-derived local calculation algorithm with upstream-validated impedance from another model.",
-          "experimental_impedance": "Exposes the T9140 impedance field for testing. Hardware variants are not yet verified by this project.",
-          "protocol_capture": "Stores a bounded raw BLE capture in memory until reload/restart. Raw BLE can contain personal measurement data; never attach it to public issues without manual sanitization."
+          "profile_mode": "Use Athlete only when the EufyLife profile also uses Athlete Mode."
         }
       }
+    },
+    "error": {
+      "impedance_required": "Enable extended metrics or experimental impedance for this scale first."
     }
   },
   "selector": {
@@ -59,6 +73,14 @@
       "options": {
         "normal": "Normal",
         "athlete": "Athlete"
+      }
+    },
+    "profile_action": {
+      "options": {
+        "none": "No profile",
+        "keep": "Keep saved profile",
+        "configure": "Set up or edit profile",
+        "remove": "Remove saved profile"
       }
     }
   },

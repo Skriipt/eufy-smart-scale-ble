@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Protocol
 
-from .model_registry import ScaleModelDefinition
-from .protocols.base import MeasurementEvent
+from .model_registry import Capability, ScaleModelDefinition, TransportMode
+from .protocols.base import MeasurementEvent, unambiguous_event
 from .protocols.c20 import C20AdvertisementParser
 from .protocols.onebyone import OnebyoneAdvertisementParser
 from .protocols.p2 import parse_p2_advertisement
@@ -26,13 +26,10 @@ class P2AdvertisementParser:
     def parse(
         self, manufacturer_data: Mapping[int, object]
     ) -> tuple[MeasurementEvent, ...]:
-        for raw in manufacturer_data.values():
-            event = parse_p2_advertisement(
-                raw, supports_heart_rate=self._supports_heart_rate
-            )
-            if event is not None:
-                return (event,)
-        return ()
+        return unambiguous_event(
+            parse_p2_advertisement(raw, supports_heart_rate=self._supports_heart_rate)
+            for raw in manufacturer_data.values()
+        )
 
 
 def create_advertisement_parser(
@@ -42,8 +39,15 @@ def create_advertisement_parser(
         return P3AdvertisementParser()
     if model.protocol_family == "c20":
         return C20AdvertisementParser()
-    if model.protocol_family == "onebyone" and model.model_name in {"T9146", "T9147"}:
+    if (
+        model.protocol_family == "onebyone"
+        and model.transport is TransportMode.ADVERTISEMENT_WITH_OPTIONAL_GATT
+    ):
         return OnebyoneAdvertisementParser()
     if model.protocol_family == "p2":
-        return P2AdvertisementParser(supports_heart_rate=model.model_name == "T9149")
+        return P2AdvertisementParser(
+            supports_heart_rate=model.capability(
+                Capability.HEART_RATE
+            ).enabled_by_default
+        )
     return None

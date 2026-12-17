@@ -8,6 +8,12 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Final
 
+from .const import (
+    CONF_EXPERIMENTAL_COMPOSITION,
+    CONF_EXPERIMENTAL_IMPEDANCE,
+    CONF_EXTENDED_METRICS,
+)
+
 
 class SupportLevel(StrEnum):
     VERIFIED = "verified"
@@ -194,18 +200,22 @@ def capability_enabled(
         return False
     if definition.enabled_by_default:
         return True
-    if capability in {
-        Capability.IMPEDANCE,
-        Capability.BATTERY,
-    } and model.model_name in {"T9146", "T9147"}:
-        return bool(options.get("extended_metrics"))
-    if capability is Capability.IMPEDANCE and model.model_name == "T9140":
-        return bool(options.get("experimental_impedance"))
+    if (
+        capability
+        in {
+            Capability.IMPEDANCE,
+            Capability.BATTERY,
+        }
+        and model.transport is TransportMode.ADVERTISEMENT_WITH_OPTIONAL_GATT
+    ):
+        return bool(options.get(CONF_EXTENDED_METRICS))
+    if (
+        capability is Capability.IMPEDANCE
+        and definition.level is SupportLevel.EXPERIMENTAL
+    ):
+        return bool(options.get(CONF_EXPERIMENTAL_IMPEDANCE))
     if capability is Capability.BODY_COMPOSITION:
-        enabled = bool(options.get("experimental_cross_model_composition"))
-        if model.model_name in {"T9146", "T9147"}:
-            return enabled and bool(options.get("extended_metrics"))
-        if model.model_name == "T9140":
-            return enabled and bool(options.get("experimental_impedance"))
-        return enabled
+        return bool(options.get(CONF_EXPERIMENTAL_COMPOSITION)) and capability_enabled(
+            model, Capability.IMPEDANCE, options
+        )
     return False

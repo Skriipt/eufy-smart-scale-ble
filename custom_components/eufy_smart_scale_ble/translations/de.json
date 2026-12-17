@@ -4,7 +4,8 @@
       "already_configured": "Diese Waage ist bereits eingerichtet.",
       "already_in_progress": "Die Einrichtung dieser Waage läuft bereits.",
       "no_devices_found": "Keine unterstützte Eufy Smart Scale gefunden. Wecke die Waage auf und versuche es erneut.",
-      "not_supported": "Dieses Bluetooth-Gerät ist keine unterstützte Eufy Smart Scale."
+      "not_supported": "Dieses Bluetooth-Gerät ist keine unterstützte Eufy Smart Scale.",
+      "no_connectable_adapter": "Diese Waage benötigt eine aktive Bluetooth-Verbindung. Verwende einen verbindungsfähigen Adapter oder Proxy und wecke die Waage erneut."
     },
     "step": {
       "bluetooth_confirm": {
@@ -26,26 +27,39 @@
         "title": "Waagenoptionen",
         "description": "Aktiviere nur die optionalen oder experimentellen Funktionen, die du benötigst. Körperzusammensetzungswerte benötigen eine kompatible Impedanzmessung aus derselben Messung und sind keine medizinischen Messwerte.",
         "data": {
-          "sex": "Geschlecht für die Berechnung",
-          "height_cm": "Körpergröße (cm)",
-          "age": "Alter",
-          "profile_mode": "Profilmodus",
           "extended_metrics": "Erweiterte Messwerte über GATT",
           "experimental_cross_model_composition": "Experimentelle modellübergreifende Körperzusammensetzung",
           "experimental_impedance": "Experimentelle Impedanzdekodierung",
-          "protocol_capture": "Erweiterter In-Memory-Protokollmitschnitt"
+          "protocol_capture": "Erweiterter In-Memory-Protokollmitschnitt",
+          "profile_action": "Berechnungsprofil"
+        },
+        "data_description": {
+          "extended_metrics": "Öffnet bei unterstützten Modellen nur kurzzeitig GATT-Verbindungen, um Impedanz- und Batteriedaten abzurufen.",
+          "experimental_cross_model_composition": "Berechnet Schätzwerte mit dem P3-Verfahren. Erfordert ein Profil und die Impedanz dieser Waage.",
+          "experimental_impedance": "Gibt das T9140-Impedanzfeld zu Testzwecken frei. Die Hardwarevarianten sind von diesem Projekt noch nicht verifiziert.",
+          "protocol_capture": "Speichert einen begrenzten BLE-Rohmitschnitt nur im Arbeitsspeicher bis zum Reload/Neustart. BLE-Rohdaten können persönliche Messwerte enthalten und dürfen nicht ungeprüft öffentlich geteilt werden.",
+          "profile_action": "Ein Profil wird nur für die Körperanalyse benötigt. Das Entfernen löscht die Profilangaben und erhält die Messwerte."
+        }
+      },
+      "profile": {
+        "title": "Berechnungsprofil",
+        "description": "Dieses Profil gilt für alle Messungen dieser Waage. Die Schätzwerte sind keine medizinischen Messwerte.",
+        "data": {
+          "sex": "Geschlecht für die Berechnung",
+          "height_cm": "Körpergröße (cm)",
+          "age": "Alter",
+          "profile_mode": "Profilmodus"
         },
         "data_description": {
           "sex": "Wähle denselben Berechnungszweig wie im EufyLife-Profil.",
           "height_cm": "Körpergröße zwischen 90 und 220 Zentimetern.",
           "age": "Alter zwischen 6 und 99 Jahren.",
-          "profile_mode": "Aktiviere Sportler nur, wenn auch das EufyLife-Profil den Sportlermodus verwendet.",
-          "extended_metrics": "Öffnet bei unterstützten Modellen nur kurzzeitig GATT-Verbindungen, um Impedanz- und Batteriedaten abzurufen.",
-          "experimental_cross_model_composition": "Verwendet den vom P3 abgeleiteten lokalen Berechnungsalgorithmus mit upstream-validierter Impedanz eines anderen Modells.",
-          "experimental_impedance": "Gibt das T9140-Impedanzfeld zu Testzwecken frei. Die Hardwarevarianten sind von diesem Projekt noch nicht verifiziert.",
-          "protocol_capture": "Speichert einen begrenzten BLE-Rohmitschnitt nur im Arbeitsspeicher bis zum Reload/Neustart. BLE-Rohdaten können persönliche Messwerte enthalten und dürfen nicht ungeprüft öffentlich geteilt werden."
+          "profile_mode": "Aktiviere Sportler nur, wenn auch das EufyLife-Profil den Sportlermodus verwendet."
         }
       }
+    },
+    "error": {
+      "impedance_required": "Aktiviere zuerst die erweiterten Messwerte oder die experimentelle Impedanz für diese Waage."
     }
   },
   "selector": {
@@ -59,6 +73,14 @@
       "options": {
         "normal": "Normal",
         "athlete": "Sportler"
+      }
+    },
+    "profile_action": {
+      "options": {
+        "none": "Kein Profil",
+        "keep": "Gespeichertes Profil behalten",
+        "configure": "Profil einrichten oder bearbeiten",
+        "remove": "Gespeichertes Profil entfernen"
       }
     }
   },

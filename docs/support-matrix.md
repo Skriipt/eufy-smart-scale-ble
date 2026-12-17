@@ -20,13 +20,13 @@ Support is tracked **per capability**. A model being supported for weight does n
 | Smart Scale P1 | `eufy T9147` | Upstream Validated | Unsupported | Upstream Validated via optional GATT | Experimental opt-in | Advertisement + optional GATT |
 | Smart Scale P2 | `eufy T9148` | Upstream Validated | Unsupported | Unsupported | Unavailable | Advertisement |
 | Smart Scale P2 Pro | `eufy T9149` | Upstream Validated | Upstream Validated | Unsupported | Unavailable | Advertisement |
-| Smart Scale P3 | `eufy T9150` | **Verified** | **Verified** | **Verified** | Experimental algorithm, enabled by default | Advertisement |
+| Smart Scale P3 | `eufy T9150` | **Verified** | **Verified** | **Verified** | Experimental, requires a saved profile | Advertisement |
 
 ## Capability notes
 
 ### P3 / T9150
 
-The raw advertisement protocol, sequence handling, final-weight behavior, impedance, and heart-rate fields are hardware-verified by this project. The local body-composition algorithm remains explicitly experimental.
+The raw advertisement protocol, sequence handling, final-weight behavior, impedance, and heart-rate fields are hardware-verified by this project. Reloading the entry preserves the accepted counter and phase until Home Assistant restarts. Counter resets after battery or firmware changes need additional hardware evidence. The local body-composition algorithm remains experimental.
 
 ### C20 / T9130
 
@@ -38,11 +38,17 @@ These models share the documented Onebyone/Eufy `CF` measurement frame family. A
 
 ### Original Smart Scale / T9140
 
-Weight is well documented, but several characteristic/firmware families exist. Raw impedance remains experimental and disabled by default until additional hardware verification is available.
+Weight is well documented, but several characteristic/firmware families exist. Raw impedance remains experimental and disabled by default. When enabled, the integration allows a separate impedance notification within the original connection limit.
 
 ### P2 / T9148 and P2 Pro / T9149
 
 Weight is supported through advertisements; P2 Pro also exposes heart rate. A public 24-bit composition field is intentionally treated as opaque because real-hardware evidence shows that a naïve resistance interpretation is invalid. No impedance or impedance-derived body-composition entities are exposed.
+
+## Measurement limits
+
+- The first result after a GATT connection may be a stored result. A repeated opening result already seen on that transport is ignored. A final-only result with a different value can still be ambiguous.
+- C20, C1, P1 and P2-family advertisements lack a verified ordering field. Conflicting candidates are skipped until a clear reading arrives.
+- Packet timing, combined OneByone frames and display-unit behavior vary by firmware. Synthetic tests verify the software paths. They cannot establish radio reliability or body-composition accuracy.
 
 ## Community verification
 

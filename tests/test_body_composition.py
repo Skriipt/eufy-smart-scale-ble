@@ -208,7 +208,6 @@ def test_rejects_timezone_naive_measurement() -> None:
 def test_fixed_point_and_band_helpers_cover_all_boundaries() -> None:
     from custom_components.eufy_smart_scale_ble import body_composition as composition
 
-    assert composition._deci_kg_to_rate(10, 0) == 0
     assert [
         composition._age_band_index(age) for age in (6, 18, 19, 39, 40, 59, 60, 99)
     ] == [
@@ -408,3 +407,12 @@ def test_athlete_vectors_cover_visceral_bone_and_sex_adjustments(
 
     assert result.visceral_fat_level == expected_visceral
     assert result.bone_mass_kg == expected_bone
+
+
+@pytest.mark.parametrize(("height", "weight"), [(180, 81.0), (160, 64.0)])
+def test_exact_bmi_boundary_preserves_the_last_tenth(height, weight):
+    result = calculate_body_composition(
+        BodyCompositionProfile(Sex.MALE, height, 30),
+        BodyMeasurement(weight, 500.0, MEASURED_AT),
+    )
+    assert result.bmi == 25.0

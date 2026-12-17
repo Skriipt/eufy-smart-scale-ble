@@ -6,10 +6,11 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from bleak.backends.device import BLEDevice
+from bleak.backends.scanner import AdvertisementData
 from homeassistant.components import bluetooth
 from homeassistant.const import CONF_MODEL
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.service_info.bluetooth import BluetoothServiceInfo
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.eufy_smart_scale_ble import (
@@ -40,15 +41,13 @@ RESTORED = BodyMeasurement(71.8, 505.0, datetime(2026, 8, 23, 8, 0, tzinfo=UTC))
 
 def service_info(
     model: str, data: dict[int, bytes], *, address: str = ADDRESS
-) -> BluetoothServiceInfo:
-    return BluetoothServiceInfo(
-        name=model,
-        address=address,
-        rssi=-55,
-        manufacturer_data=data,
-        service_data={},
-        service_uuids=[],
-        source="local",
+) -> bluetooth.BluetoothServiceInfoBleak:
+    return bluetooth.BluetoothServiceInfoBleak.from_device_and_advertisement_data(
+        BLEDevice(address, model, {}),
+        AdvertisementData(model, data, {}, [], None, -55, ()),
+        "synthetic",
+        bluetooth.MONOTONIC_TIME(),
+        True,
     )
 
 
@@ -159,6 +158,7 @@ async def test_a1_creates_gatt_session_but_does_not_connect_while_sleeping(
         assert await async_setup_entry(hass, entry)
     assert entry.runtime_data.model.transport is TransportMode.GATT
     assert entry.runtime_data.gatt is not None
+    await entry._async_process_on_unload(hass)
 
 
 async def test_options_update_reloads_entry(hass: HomeAssistant) -> None:
@@ -181,7 +181,8 @@ async def test_unload_forwards_to_sensor_platform(hass: HomeAssistant) -> None:
 
 
 @pytest.fixture
-def setup_runtime(hass, monkeypatch):
+async def setup_runtime(hass, monkeypatch):
+    entries = []
     monkeypatch.setattr(
         "custom_components.eufy_smart_scale_ble.async_load_measurement",
         AsyncMock(return_value=None),
@@ -199,10 +200,13 @@ def setup_runtime(hass, monkeypatch):
             options=options or PROFILE,
         )
         entry.add_to_hass(hass)
+        entries.append(entry)
         assert await async_setup_entry(hass, entry)
         return entry, register.call_args.args[1], register.call_args.args[2]
 
-    return setup
+    yield setup
+    for entry in entries:
+        await entry._async_process_on_unload(hass)
 
 
 @pytest.mark.parametrize(
@@ -293,3 +297,42 @@ async def test_shutdown_stops_gatt(hass, setup_runtime):
     hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
     await hass.async_block_till_done()
     stop.assert_awaited_once()
+
+
+async def test_removal_waits_for_outstanding_save(hass, setup_runtime, monkeypatch):
+    """Simulate a save that outlives the config entry's unload deadline."""
+    from custom_components.eufy_smart_scale_ble import async_remove_entry
+    from custom_components.eufy_smart_scale_ble.protocols.base import (
+        MeasurementEvent,
+        MeasurementPhase,
+    )
+    from custom_components.eufy_smart_scale_ble.storage import (
+        async_load_measurement,
+        async_save_measurement,
+    )
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed_save(*args):
+        started.set()
+        await release.wait()
+        await async_save_measurement(*args)
+
+    monkeypatch.setattr(
+        "custom_components.eufy_smart_scale_ble.async_save_measurement", delayed_save
+    )
+    entry, _, _ = await setup_runtime()
+    entry.runtime_data.device.process_event(
+        MeasurementEvent(MeasurementPhase.LOCKED, weight_kg=72.0, impedance_ohm=500.0)
+    )
+    await started.wait()
+    removing = asyncio.create_task(async_remove_entry(hass, entry))
+    try:
+        await asyncio.sleep(0)
+        assert not removing.done()
+    finally:
+        release.set()
+        await removing
+    await hass.async_block_till_done()
+    assert await async_load_measurement(hass, entry.entry_id) is None

@@ -4,6 +4,28 @@ All notable changes to this project are documented in this file.
 
 The project follows semantic versioning. HACS versions are published as GitHub Releases using `v<version>` tags.
 
+## [0.4.0] - 2026-12-17
+
+### Added
+
+- Set up, edit or remove a calculation profile independently of Bluetooth and diagnostic settings. Existing profiles are preserved.
+- Download a compact installation ZIP containing only the integration under `custom_components/`.
+
+### Fixed
+
+- Reconnect to GATT scales that wake again with an unchanged Bluetooth advertisement. A stored result at connection time no longer shortens the new weigh-in.
+- Keep the connection open for requested T9140 impedance after weight lock, within the original 30-second limit.
+- Prevent cached P3 readings from replacing newer measurements. Preserve the original weigh-in time when reloading during a measurement.
+- Keep C20 impedance consistent across raw sensors and calculated values. Ignore conflicting advertisements on models without a reliable packet counter.
+- Avoid setting a sample profile when saving diagnostic options. Correct BMI calculations at exact decimal boundaries.
+- Require a connectable Bluetooth path for manual A1 and T9140 setup. Keep passive weight readings available on compatible models.
+- Preserve access to diagnostics after an entry unloads and prevent pending writes from restoring deleted measurement files.
+
+### Changed
+
+- Reduce redundant sensor updates while preserving live availability changes.
+- On upgrade from 0.3.x, keep your existing entry. If you previously saved options without checking the profile, review it under **Configure** before using calculated values.
+
 ## [0.3.5] - 2026-10-22
 
 ### Fixed

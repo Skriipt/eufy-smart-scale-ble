@@ -16,7 +16,4 @@ CONF_EXPERIMENTAL_COMPOSITION: Final = "experimental_cross_model_composition"
 CONF_EXPERIMENTAL_IMPEDANCE: Final = "experimental_impedance"
 CONF_PROTOCOL_CAPTURE: Final = "protocol_capture"
 
-DEFAULT_SEX: Final = "male"
-DEFAULT_HEIGHT_CM: Final = 175
-DEFAULT_AGE: Final = 30
-DEFAULT_PROFILE_MODE: Final = "normal"
+PROFILE_FIELDS: Final = (CONF_SEX, CONF_HEIGHT_CM, CONF_AGE, CONF_PROFILE_MODE)

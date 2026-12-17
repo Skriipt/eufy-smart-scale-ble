@@ -201,3 +201,87 @@ def test_restart_restores_only_explicit_complete_measurement() -> None:
     scale = EufyScaleDevice(restored_measurement=restored)
     assert scale.state.body_measurement == restored
     assert scale.state.real_time_weight_kg is None
+
+
+def test_live_impedance_is_published_with_its_matching_final_weight():
+    parser = C20AdvertisementParser()
+    scale = device()
+    for raw in (
+        build_c20_packet(flags=0x45, weight_hundredths=6000, impedance_tenths=4000),
+        build_c20_packet(flags=0x41, weight_hundredths=7000, impedance_tenths=5000),
+        build_c20_packet(flags=0x05, weight_hundredths=7000),
+    ):
+        for event in parser.parse({1: raw}):
+            scale.process_event(event)
+    assert scale.state.body_measurement == BodyMeasurement(70.0, 500.0, NOW)
+    assert scale.state.impedance_ohm == 500.0
+
+
+def test_c20_invalid_weight_cannot_enrich_an_earlier_weigh_in():
+    parser = C20AdvertisementParser()
+    scale = device()
+    for raw in (
+        build_c20_packet(flags=0x05, weight_hundredths=8000),
+        build_c20_packet(flags=0x45, weight_hundredths=25000, impedance_tenths=5000),
+        build_c20_packet(flags=0x41, weight_hundredths=0, impedance_tenths=5000),
+    ):
+        for event in parser.parse({1: raw}):
+            scale.process_event(event)
+    assert scale.state.weight_kg == 80
+    assert scale.state.body_measurement is None
+
+
+def test_live_impedance_cannot_migrate_to_another_weight():
+    scale = device()
+    parser = C20AdvertisementParser()
+    for raw in (
+        build_c20_packet(flags=0x41, weight_hundredths=6000, impedance_tenths=4500),
+        build_c20_packet(flags=0x01, weight_hundredths=8000),
+        build_c20_packet(flags=0x05, weight_hundredths=8000),
+    ):
+        for event in parser.parse({1: raw}):
+            scale.process_event(event)
+    assert scale.state.weight_kg == 80
+    assert scale.state.body_measurement is None
+
+
+def test_p3_new_lock_after_impedance_starts_another_same_weight_session():
+    now = [NOW]
+    scale = EufyScaleDevice(now=lambda: now[0])
+    parser = P3AdvertisementParser()
+
+    def feed(sequence, status, impedance_tenths=0):
+        packet = build_p3_packet(
+            sequence=sequence,
+            status=status,
+            weight_hundredths=7000,
+            impedance_tenths=impedance_tenths,
+        )
+        for event in parser.parse({1: packet}):
+            scale.process_event(event)
+
+    feed(1, 0x05)
+    feed(2, 0x25, 5000)
+    first = scale.state.body_measurement
+    now[0] += timedelta(seconds=10)
+    feed(3, 0x05)
+    assert scale.state.last_measurement_at == now[0]
+    assert scale.state.body_measurement == first
+    feed(4, 0x25, 6000)
+    assert scale.state.body_measurement == BodyMeasurement(70.0, 600.0, now[0])
+
+
+def test_separate_c20_impedance_is_bound_to_the_preceding_live_weight():
+    parser = C20AdvertisementParser()
+    for final in (6000, 8000):
+        scale = device()
+        for packet in (
+            build_c20_packet(flags=1, weight_hundredths=6000),
+            build_c20_packet(flags=0x40, impedance_tenths=5000),
+            build_c20_packet(flags=5, weight_hundredths=final),
+        ):
+            for event in parser.parse({1: packet}):
+                scale.process_event(event)
+        assert scale.state.weight_kg == final / 100
+        expected = BodyMeasurement(60.0, 500.0, NOW) if final == 6000 else None
+        assert scale.state.body_measurement == expected

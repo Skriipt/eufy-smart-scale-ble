@@ -45,7 +45,7 @@ implemented from compatible public sources, without project hardware testing.
 
 | Model | Weight | Other measurements | Body composition |
 |---|---|---|---|
-| **P3 / T9150** | **Verified** | **Verified impedance, heart rate** | Experimental; enabled by default |
+| **P3 / T9150** | **Verified** | **Verified impedance, heart rate** | Experimental, requires a saved profile |
 | A1 / T9120 | Upstream validated | Impedance, battery | Experimental opt-in |
 | C20 / T9130 | Upstream validated | Impedance, heart rate | Experimental opt-in |
 | Smart Scale / T9140 | Upstream validated | Battery; experimental impedance, off by default | Experimental opt-in |
@@ -76,8 +76,10 @@ https://github.com/Skriipt/eufy-smart-scale-ble
 <details>
 <summary>Manual installation</summary>
 
-Copy the entire `custom_components/eufy_smart_scale_ble` directory into your
-Home Assistant configuration directory so that this file exists:
+Download `eufy_smart_scale_ble.zip` from the [latest release](https://github.com/Skriipt/eufy-smart-scale-ble/releases/latest)
+and extract it into the Home Assistant configuration directory. You can also
+copy the entire `custom_components/eufy_smart_scale_ble` directory from the
+repository. In either case, check that this file exists:
 
 ```text
 /config/custom_components/eufy_smart_scale_ble/manifest.json
@@ -86,6 +88,10 @@ Home Assistant configuration directory so that this file exists:
 Restart Home Assistant after copying or replacing the files.
 
 </details>
+
+**Upgrading from 0.3.x** keeps your scale and existing profile. Earlier versions
+could save example profile values when changing other options. Check the saved
+profile under **Configure** before relying on calculated values.
 
 <details>
 <summary>Upgrading from 0.2.x — one-time re-add required</summary>
@@ -117,6 +123,8 @@ If discovery does not appear, choose **Add integration**, search for
 
 If Home Assistant's official **EufyLife** integration also discovers the same
 scale, remove or ignore that entry to avoid duplicate devices and sensors.
+For GATT models, two clients trying to connect at once can compete for the same
+scale or proxy connection and cause missed measurements.
 
 ## Measurements and options
 
@@ -124,38 +132,54 @@ scale, remove or ignore that entry to avoid duplicate devices and sensors.
 
 Live weight changes during a weigh-in. Completed weight updates when the session
 finishes. Calculated body-composition values require a final weight and usable
-impedance from the **same session**; a weight-only session does not reuse older
+impedance from the **same session**. A weight-only session does not reuse older
 impedance, and a partial session leaves previous estimates in place.
 
 <details>
 <summary>Session matching and Bluetooth behavior</summary>
 
 Measurement phases and a **30-second window** correlate weight and impedance.
-A changed final weight starts a new session without inheriting the preceding
-weight's impedance.
+A changed final weight starts a new session. Impedance received with a live
+weight carries over only if that weight matches the final weight. Reloading
+the integration keeps an unfinished measurement within its original time window.
 
 Models with sufficient advertisement data are handled passively. Short-lived
 GATT connections are used only for models or optional metrics that require them.
-Advertisements work through proxies without active connection support; **GATT
+Advertisements work through proxies without active connection support. **GATT
 requires a connectable adapter or proxy**. Live and status entities follow
-Bluetooth availability; completed measurements remain available while the scale
+Bluetooth availability. Completed measurements remain available while the scale
 sleeps.
 
-GATT attempts are debounced and setup times out after 30 seconds. Established
-connections are scheduled to disconnect within 30 seconds, shortened to at most
-5 seconds after a completed measurement. Disconnect cleanup has a separate
-5-second timeout. Unloading cancels pending connection work.
+For scales using GATT, the integration checks Home Assistant's local Bluetooth
+history every two seconds for fresh connectable advertisements. This catches
+repeat wake-ups even when the advertised bytes stay the same. The check reads
+existing timestamps without requesting a new scan. Only recent sightings can
+trigger a connection.
 
-P3 parsing filters duplicate and older counters within a running instance.
-Other protocol families do not have equally verified ordering or session
-identity. Delayed frames, cached manufacturer payloads, or consecutive weigh-ins
-without an observed live phase can remain ambiguous. Correlation cannot be
-guaranteed for every firmware or packet order; see the
-[engineering audit](docs/engineering-audit-2026-10-22.md).
+Connection attempts are rate limited. Setup and the established connection
+each have a 30-second limit. After a live weigh-in finishes, the connection
+normally closes within five seconds. The T9140 can wait for requested impedance,
+and a new live reading can resume the session within its original limit.
+An opening final result alone never starts the short timer. Disconnect cleanup
+has a separate five-second timeout. Unloading stops the checks and connection work.
+
+P3 parsing tracks packet counters and phase progression across entry reloads
+until Home Assistant restarts. A new pairing can use a recent discovery packet.
+Reloading an existing entry does not turn Bluetooth history into a new weigh-in.
+On models without a reliable counter, conflicting payloads in the same
+advertisement are skipped. A previously unseen stored GATT result can still
+look like a legitimate final-only reading. See the [support matrix](docs/support-matrix.md)
+for hardware limitations.
 
 </details>
 
 ### Experimental body composition
+
+Open **Settings → Devices & services → Eufy Smart Scale BLE → Configure**.
+Choose **Calculation profile → Set up or edit profile**, save the device options,
+then enter the profile details. Use **Remove saved profile** to clear those
+details and stop calculating estimates. One profile applies to every weigh-in
+on that scale. The integration does not identify individual users.
 
 With a supported model, usable impedance, a completed same-session measurement
 pair, and the required profile fields, local calculations can provide BMI, body
@@ -163,8 +187,9 @@ fat percentage and mass, lean body mass, muscle mass, bone mass, body water,
 basal metabolic rate, visceral fat, protein, skeletal muscle mass, subcutaneous
 fat, body age, and body type.
 
-The algorithm is calibrated primarily against **P3/T9150** and is enabled by
-default only for that model. Supported cross-model calculations require opt-in.
+The algorithm is calibrated primarily against **P3/T9150**. P3 calculations
+start once a profile and complete measurement are available. Supported
+cross-model calculations require an additional opt-in.
 The latest complete measurement pair is stored locally, so changing your profile
 can recalculate estimates without another weigh-in.
 
@@ -205,9 +230,13 @@ measurements, profiles, or screenshots containing them.
   calculated sensor attributes. Measurement values and input timestamps are
   visible in entity state and may be retained by Recorder and backups.
 - The latest complete weight-and-impedance pair is stored with owner-only
-  permissions and removed when the config entry is deleted. Existing files get
+  permissions and removed when the config entry is deleted. Removing a
+  calculation profile alone keeps the measurement pair. Existing files get
   those permissions on their next write. Historical Recorder data, old profile
   attributes, and backups are not erased by this change.
+- Pending session values and the last GATT result can survive a reload in
+  memory to match related packets and recognize repeats. Removing the entry
+  or restarting Home Assistant clears this in-memory history.
 - Standard diagnostics contain only model, protocol, capability, parser/session,
   and connection metadata.
 - Advertisements are checked against the configured address and, when available,
