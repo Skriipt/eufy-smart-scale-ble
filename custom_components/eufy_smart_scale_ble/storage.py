@@ -10,6 +10,7 @@ from .body_composition import BodyMeasurement
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.storage import Store
 
 _STORAGE_VERSION: Final = 1
 _STORAGE_KEY_PREFIX: Final = "eufy_smart_scale_ble.body_measurement"
@@ -71,15 +72,16 @@ def deserialize_measurement(value: object) -> BodyMeasurement | None:
     )
 
 
-def _store(hass: HomeAssistant, entry_id: str) -> Any:
+def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     from homeassistant.helpers.storage import Store
+    from homeassistant.util.hass_dict import HassKey
 
-    return Store(
-        hass,
-        _STORAGE_VERSION,
-        f"{_STORAGE_KEY_PREFIX}.{entry_id}",
-        private=True,
-    )
+    # Store owns its deferred shutdown listener. Deletion must cancel the
+    # listener registered by the writer, including after an entry reload.
+    key = HassKey[Store[dict[str, Any]]](f"{_STORAGE_KEY_PREFIX}.{entry_id}")
+    if key not in hass.data:
+        hass.data[key] = Store(hass, _STORAGE_VERSION, str(key), private=True)
+    return hass.data[key]
 
 
 async def async_load_measurement(
@@ -100,4 +102,6 @@ async def async_save_measurement(
 
 async def async_remove_measurement(hass: HomeAssistant, entry_id: str) -> None:
     """Remove the integration-owned measurement when its entry is deleted."""
-    await _store(hass, entry_id).async_remove()
+    store = _store(hass, entry_id)
+    await store.async_remove()
+    hass.data.pop(store.key, None)

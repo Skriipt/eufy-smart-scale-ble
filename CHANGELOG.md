@@ -15,7 +15,7 @@ The project follows semantic versioning. HACS versions are published as GitHub R
 
 - Reconnect to GATT scales that wake again with an unchanged Bluetooth advertisement. A stored result at connection time no longer shortens the new weigh-in.
 - Keep the connection open for requested T9140 impedance after weight lock, within the original 30-second limit.
-- Prevent cached P3 readings from replacing newer measurements or changing their timestamps on reload.
+- Prevent cached P3 readings from replacing newer measurements. Preserve the original weigh-in time when reloading during a measurement.
 - Keep C20 impedance consistent across raw sensors and calculated values. Ignore conflicting advertisements on models without a reliable packet counter.
 - Avoid setting a sample profile when saving diagnostic options. Correct BMI calculations at exact decimal boundaries.
 - Require a connectable Bluetooth path for manual A1 and T9140 setup. Keep passive weight readings available on compatible models.

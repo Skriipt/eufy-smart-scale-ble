@@ -140,7 +140,8 @@ impedance, and a partial session leaves previous estimates in place.
 
 Measurement phases and a **30-second window** correlate weight and impedance.
 A changed final weight starts a new session. Impedance received with a live
-weight carries over only if that weight matches the final weight.
+weight carries over only if that weight matches the final weight. Reloading
+the integration keeps an unfinished measurement within its original time window.
 
 Models with sufficient advertisement data are handled passively. Short-lived
 GATT connections are used only for models or optional metrics that require them.
@@ -233,6 +234,9 @@ measurements, profiles, or screenshots containing them.
   calculation profile alone keeps the measurement pair. Existing files get
   those permissions on their next write. Historical Recorder data, old profile
   attributes, and backups are not erased by this change.
+- Pending session values and the last GATT result can survive a reload in
+  memory to match related packets and recognize repeats. Removing the entry
+  or restarting Home Assistant clears this in-memory history.
 - Standard diagnostics contain only model, protocol, capability, parser/session,
   and connection metadata.
 - Advertisements are checked against the configured address and, when available,

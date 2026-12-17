@@ -2,7 +2,9 @@
 
 from datetime import timedelta
 from time import monotonic
+from unittest.mock import AsyncMock, Mock
 
+import pytest
 from bleak.backends.device import BLEDevice
 from bleak.backends.scanner import AdvertisementData
 from homeassistant.components import bluetooth
@@ -102,15 +104,13 @@ async def test_cached_advertisement_cannot_redate_saved_measurement(hass):
     assert await async_load_measurement(hass, entry.entry_id) == old
 
 
-async def test_unchanged_connectable_advertisement_wakes_gatt_again(hass, monkeypatch):
-    """HA drops identical payload callbacks but refreshes the last-seen time."""
-    from unittest.mock import AsyncMock, Mock
-
-    from homeassistant.helpers import event
-
-    from custom_components.eufy_smart_scale_ble import gatt
+@pytest.fixture
+async def presence_checks(hass, monkeypatch):
+    """Drive the presence timer explicitly and avoid unrelated discovery flows."""
+    from homeassistant.helpers import discovery_flow, event
 
     assert await async_setup_component(hass, "bluetooth_adapters", {})
+    monkeypatch.setattr(discovery_flow, "async_create_flow", Mock())
     scheduled = []
     cancel = Mock()
     schedule = event.async_track_time_interval
@@ -122,6 +122,16 @@ async def test_unchanged_connectable_advertisement_wakes_gatt_again(hass, monkey
         return schedule(hass, action, interval, **kwargs)
 
     monkeypatch.setattr(event, "async_track_time_interval", track)
+    return scheduled, cancel
+
+
+async def test_unchanged_connectable_advertisement_wakes_gatt_again(
+    hass, monkeypatch, presence_checks
+):
+    """HA drops identical payload callbacks but refreshes the last-seen time."""
+    from custom_components.eufy_smart_scale_ble import gatt
+
+    scheduled, cancel = presence_checks
     attempt = AsyncMock(side_effect=RuntimeError("synthetic transport failure"))
     monkeypatch.setattr("bleak_retry_connector.establish_connection", attempt)
     monkeypatch.setattr(gatt, "_CONNECT_DEBOUNCE_SECONDS", 0)
@@ -270,3 +280,99 @@ async def test_saved_pair_only_calculates_with_an_explicit_profile(hass):
     await change({"profile_action": "remove"})
     assert hass.states.get(bmi).state == "unavailable"
     assert await async_load_measurement(hass, entry.entry_id) == saved
+
+
+async def test_gatt_reload_ignores_previous_sighting_and_replayed_lock(
+    hass, monkeypatch, presence_checks
+):
+    from types import SimpleNamespace
+
+    from tests.fixtures.builders import build_onebyone_frame
+
+    scheduled, _ = presence_checks
+    final = bytearray(
+        build_onebyone_frame(weight_hundredths=7000, impedance_tenths=5000, final=True)
+    )
+    notifications = []
+
+    async def subscribe(sender, notify):
+        notifications.append(notify)
+        notify(sender, final)
+
+    def client():
+        return SimpleNamespace(
+            is_connected=True,
+            services=SimpleNamespace(
+                get_characteristic=lambda key: (
+                    key if key.startswith("0000fff4") else None
+                )
+            ),
+            start_notify=subscribe,
+            disconnect=AsyncMock(),
+        )
+
+    connect = AsyncMock(side_effect=[client(), client()])
+    monkeypatch.setattr("bleak_retry_connector.establish_connection", connect)
+    model = "eufy T9120"
+    entry = add_scale(hass, model)
+    await setup_scale(hass, entry)
+    receive = bluetooth.async_get_advertisement_callback(hass)
+    receive(advertisement(model, connectable=True, age=4))
+    await hass.async_block_till_done()
+    saved = await async_load_measurement(hass, entry.entry_id)
+    assert saved is not None
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    scheduled[-1](dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert connect.await_count == 1
+
+    receive(advertisement(model, connectable=True, age=1))
+    scheduled[-1](dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert connect.await_count == 2
+    assert await async_load_measurement(hass, entry.entry_id) == saved
+
+    # A live phase confirms another weigh-in even with identical final values.
+    notifications[-1](
+        None, bytearray(build_onebyone_frame(weight_hundredths=6900, final=False))
+    )
+    notifications[-1](None, final)
+    await hass.async_block_till_done()
+    new = await async_load_measurement(hass, entry.entry_id)
+    assert new.measured_at > saved.measured_at
+
+
+async def test_reload_during_p3_analysis_keeps_lock_time(hass):
+    entry = add_scale(hass)
+    await setup_scale(hass, entry)
+    receive = bluetooth.async_get_advertisement_callback(hass)
+    receive(
+        advertisement(
+            P3, build_p3_packet(sequence=42, status=0x05, weight_hundredths=7000)
+        )
+    )
+    locked = entry.runtime_data.device.state.last_measurement_at
+    assert locked is not None
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    receive(advertisement(P3, p3_final(42, 7000)))
+    await hass.async_block_till_done()
+    pair = await async_load_measurement(hass, entry.entry_id)
+    assert pair == BodyMeasurement(70.0, 500.0, locked)
+
+
+async def test_reload_between_c20_lock_and_impedance_preserves_pair(hass):
+    from tests.fixtures.builders import build_c20_packet
+
+    model = "eufy T9130"
+    entry = add_scale(hass, model)
+    await setup_scale(hass, entry)
+    receive = bluetooth.async_get_advertisement_callback(hass)
+    receive(advertisement(model, build_c20_packet(flags=0x05, weight_hundredths=7000)))
+    locked = entry.runtime_data.device.state.last_measurement_at
+    assert locked is not None
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    receive(advertisement(model, build_c20_packet(flags=0x40, impedance_tenths=5000)))
+    await hass.async_block_till_done()
+    pair = await async_load_measurement(hass, entry.entry_id)
+    assert pair == BodyMeasurement(70.0, 500.0, locked)

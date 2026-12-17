@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .model_registry import ScaleModelDefinition
@@ -32,6 +33,14 @@ _MAX_CONNECTION_SECONDS = 30
 _FINAL_DISCONNECT_SECONDS = 5
 
 
+@dataclass(slots=True, repr=False)
+class GattHistory:
+    """Keep replay detection across entry reloads, without retaining packets."""
+
+    last_seen: float = float("-inf")
+    last_final: tuple[float, float | None] | None = None
+
+
 class EufyGattSession:
     """Connect only while a scale is awake, then disconnect promptly."""
 
@@ -43,6 +52,7 @@ class EufyGattSession:
         on_event: Callable[[MeasurementEvent], None],
         *,
         capture: ProtocolCapture,
+        history: GattHistory | None = None,
         allow_experimental_impedance: bool = False,
         on_connect: Callable[[], None] | None = None,
         on_failure: Callable[[], None] | None = None,
@@ -63,11 +73,10 @@ class EufyGattSession:
         self._connect_task: asyncio.Task[None] | None = None
         self._stopped = False
         self._disconnecting = False
-        self._last_seen = float("-inf")
+        self._history = history if history is not None else GattHistory()
         self._connection_deadline = 0.0
         self._live_seen = False
         self._locked = False
-        self._last_final: tuple[float, float | None] | None = None
 
     def observe_advertisement(
         self, info: BluetoothServiceInfoBleak, now: float
@@ -78,7 +87,7 @@ class EufyGattSession:
             or not info.connectable
             or info.address != self._address
             or not self._matches_model_identity(info)
-            or info.time <= self._last_seen
+            or info.time <= self._history.last_seen
             or not -1 <= now - info.time <= _ADVERT_MAX_AGE_SECONDS
         ):
             return
@@ -87,7 +96,7 @@ class EufyGattSession:
         if (
             self._client is not None and self._client.is_connected
         ) or self.request_connection():
-            self._last_seen = info.time
+            self._history.last_seen = info.time
 
     def request_connection(self) -> bool:
         """Schedule one rate-limited connection attempt."""
@@ -258,10 +267,10 @@ class EufyGattSession:
             if (
                 not self._live_seen
                 and not self._locked
-                and identity == self._last_final
+                and identity == self._history.last_final
             ):
                 return
-            self._last_final = identity
+            self._history.last_final = identity
             self._locked = True
             # The T9140 sends its optional impedance separately after weight lock.
             finished = not (

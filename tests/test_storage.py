@@ -118,3 +118,23 @@ async def test_measurement_file_is_private_and_removed_with_entry(
     await async_remove_entry(hass, entry)
     assert not await hass.async_add_executor_job(path.exists)
     assert await async_load_measurement(hass, entry.entry_id) is None
+
+
+async def test_delete_cancels_the_deferred_shutdown_write(hass):
+    from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
+    from homeassistant.core import CoreState
+
+    from custom_components.eufy_smart_scale_ble import async_remove_entry
+
+    entry = MockConfigEntry(domain="eufy_smart_scale_ble", data={})
+    path = Path(_store(hass, entry.entry_id).path)
+    initial_state = hass.state
+    try:
+        hass.state = CoreState.stopping
+        await async_save_measurement(hass, entry.entry_id, MEASUREMENT)
+        await async_remove_entry(hass, entry)
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
+        await hass.async_block_till_done()
+        assert not await hass.async_add_executor_job(path.is_file)
+    finally:
+        hass.state = initial_state

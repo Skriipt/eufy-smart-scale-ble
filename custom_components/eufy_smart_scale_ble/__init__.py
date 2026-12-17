@@ -17,9 +17,9 @@ from .const import (
     CONF_PROTOCOL_CAPTURE,
     DOMAIN,
 )
-from .device import EufyScaleDevice
+from .device import EufyScaleDevice, WeighingSession
 from .diagnostics import RuntimeDiagnostics
-from .gatt import EufyGattSession
+from .gatt import EufyGattSession, GattHistory
 from .model_registry import (
     Capability,
     SupportLevel,
@@ -49,6 +49,8 @@ class _EntryContext:
     """Keep ordering and write coordination across reloads, without raw frames."""
 
     parser: AdvertisementParser | None
+    session: WeighingSession = field(default_factory=WeighingSession)
+    history: GattHistory = field(default_factory=GattHistory)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     removed: bool = False
 
@@ -107,9 +109,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         profile=profile_from_mapping(entry.options) if composition_enabled else None,
         measurement=restored_measurement,
     )
+    if not capability_enabled(model, Capability.IMPEDANCE, entry.options):
+        context.session.clear()
     device = EufyScaleDevice(
         now=dt_util.utcnow,
         restored_measurement=restored_measurement,
+        session=context.session,
     )
     diagnostics = RuntimeDiagnostics()
     capture = ProtocolCapture(enabled=bool(entry.options.get(CONF_PROTOCOL_CAPTURE)))
@@ -159,6 +164,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             model,
             _process_event,
             capture=capture,
+            history=context.history,
             allow_experimental_impedance=bool(
                 entry.options.get(CONF_EXPERIMENTAL_IMPEDANCE)
             ),
